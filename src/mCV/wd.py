@@ -297,7 +297,7 @@ class WhiteDwarf(OriginInAxes):
     #             (ax.button_pressed not in ax._rotate_btn)):
     #         return
 
-    #     # logger.debug('Setting zorder on rotate: {}', ax)
+    #     # logger.debug('Setting zorder on rotate: {}.', ax)
     #     self.set_zorder()
 
 

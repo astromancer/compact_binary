@@ -862,7 +862,7 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
         return sign * interval[::sign] + offset
 
     def split_interval_by_loop(self, interval, reflect=False):
-        logger.debug('Splitting interval {}', interval)
+        logger.debug('Splitting interval {}.', interval)
 
         loops, rloops, _intervals, winds, signs = zip(
             *self._split_interval_by_loop(interval))
@@ -960,7 +960,7 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
                     f'θ ∈ {(a, b)}'
                 )
 
-        logger.debug('Calculating arc length for interval θ ∈ {}', (a, b))
+        logger.debug('Calculating arc length for interval θ ∈ {}.', (a, b))
 
         i = (interval == zeros)
         inner = interval + (1e-5 * i * [1, -1])
@@ -970,7 +970,7 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
 
         s, err = quad(self.ds, *inner,)
         total = s + s0.sum()
-        logger.debug('s={} s0={} total={} err={}', s, s0, total, err)
+        logger.debug('s={} s0={} total={} err={}.', s, s0, total, err)
         return direction * total, err
 
     def _objective_theta_arc_length(self, b, a, s, **kws):
@@ -1009,7 +1009,7 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
 
     def _solve_theta_loop(self, r, loop, i=...,  xtol=1e-15):
 
-        # logger.debug('Solving r={:.3f} for loop {:d}', r, loop)
+        # logger.debug('Solving r={:.3f} for loop {:d}.', r, loop)
 
         if r == 0:
             yield self.get_zeros(loop)[i]
@@ -1075,7 +1075,7 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
         np.ndarray
             Theta sequence
         """
-        logger.debug('Calculating coordinate vectors for loop {}, interval {}',
+        logger.debug('Calculating coordinate vectors for loop {}, interval {}.',
                      loop, interval)
 
         _loop, offset, sign = self._get_index_offset_sign(loop)
@@ -1086,14 +1086,14 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
             self._check_theta_in_loop(loop, interval)
 
             interval = sign * (interval[::sign] - offset)
-            logger.debug('Reflected interval {}', interval)
+            logger.debug('Reflected interval {}.', interval)
 
         # loop = _loop
         if self.odd and (_loop == (self.l // 2)):
             # optimization: reflect array around π since solutions are the same
             start, stop = interval
             if stop > π_2:
-                logger.debug('Reflecting around π/2: {} -> {}', interval, (start, π_2))
+                logger.debug('Reflecting around π/2: {} -> {}.', interval, (start, π_2))
                 θ, r = self._get_theta_r_loop(_loop, (start, π_2), res)
 
                 i = np.digitize(π - stop, θ) - 1
@@ -1107,14 +1107,14 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
                 warnings.filterwarnings("error")
                 θ, r = self._get_theta_r_loop(_loop, tuple(interval), res)
 
-        # logger.debug('offset {} sign {}, θ {}', offset, sign, θ[[0, -1]])
+        # logger.debug('offset {} sign {}, θ {}.', offset, sign, θ[[0, -1]])
         return offset + sign * θ[::sign], r[::sign]
 
     @ftl.lru_cache()  # TODO use recipes.caching.Cached
     def _get_theta_r_loop(self, loop, interval, res=CONFIG.points_per_loop):
         assert loop <= (self.l // 2)
 
-        logger.debug('Calculating coordinate vectors for loop {}, interval {}',
+        logger.debug('Calculating coordinate vectors for loop {}, interval {}.',
                      loop, interval)
 
         # for dipole, linearly spaced θ works well
@@ -1395,7 +1395,7 @@ class PhysicalMultipoleFieldLines(MultipoleFieldLines,
 
         loop_range = winds * self.l + rloops + (0, 1)
         loops = np.arange(*loop_range)
-        logger.debug('interval: {}, loop_range: {}', interval, loop_range)
+        logger.debug('interval: {}, loop_range: {}.', interval, loop_range)
 
         rloops, winds, signs = self._decompose_loops(loops, squeeze=False)
 
@@ -1410,8 +1410,8 @@ class PhysicalMultipoleFieldLines(MultipoleFieldLines,
 
         interval0, interval1 = self.compose_intervals(
             rloops[[0, -1]], winds[[0, -1]], signs[[0, -1]])
-        # logger.debug('First interval {}', interval0)
-        # logger.debug('Final interval {}', interval1)
+        # logger.debug('First interval {}.', interval0)
+        # logger.debug('Final interval {}.', interval1)
 
         if interval0[0] < first:
             reflected[0, 0] = first % π_2
@@ -1446,7 +1446,7 @@ class PhysicalMultipoleFieldLines(MultipoleFieldLines,
             else:
                 intersects = self.solve_theta(self.radius / rs).reshape(-1, 2)
 
-            logger.debug('rshell: {} intersects {}', self.radius / rs, intersects)
+            logger.debug('rshell: {} intersects {}.', self.radius / rs, intersects)
             for j, (θ, r) in enumerate(base_coords):
                 jwind, jwrap = divmod(j, self.l)
                 θ0, θ1 = intersects[jwrap] + jwind * π

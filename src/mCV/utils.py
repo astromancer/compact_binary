@@ -73,6 +73,29 @@ class default_units(Decorator):
             **self.apply(**ba)
         )
 
+    def _apply_args(self, args):
+        for i, (val, unit) in enumerate(zip(args, self.default_units.values())):
+            if no_unit(val) and unit:
+                logger.info('Applying default unit {} to positional argument {}.'
+                            ' in function {}', unit, i, self.__wrapped__)
+                yield val * unit
+            yield val
+
+    def _apply_kws(self, kws):
+        for name, val in kws.items():
+            if has_unit(val) or (unit := self.default_units.get(name)) is None:
+                yield name, val
+            else:
+                yield name, val * unit  # NOTE: >> does not copy underlying data
+
+    def apply(self, *args, **kws):
+        # positional params
+        if args:
+            return (next, tuple)[len(args) > 1](self._apply_args(args))
+
+        # keyword params
+        return dict(self._apply_kws(kws))
+
 
 def _check_optional_units(namespace, allowed_physical_types):
     for name, kinds in allowed_physical_types.items():

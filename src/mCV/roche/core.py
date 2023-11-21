@@ -742,7 +742,7 @@ class BinaryParameters(LoggingMixin):
     @q.setter
     def q(self, q):
         self._set_q(q)
-        self.logger.debug('Mass ratio updated: q = {} = {}', self.q_is, self.q)
+        self.logger.debug('Mass ratio updated: q = {} = {}.', self.q_is, self.q)
 
     def _set_q(self, q):
         if q <= 0:
@@ -833,7 +833,7 @@ class BinaryParameters(LoggingMixin):
     def a(self, a):
         # update period *P*
         self._a, self._P = self._resolve_a_P(a, None)
-        self.logger.debug('Semi-major axis updated: a = {}', a)
+        self.logger.debug('Semi-major axis updated: a = {}.', a)
 
     @property
     def P(self):
@@ -845,7 +845,7 @@ class BinaryParameters(LoggingMixin):
     def P(self, P):
         # update period *P*
         self._a, self._P = self._resolve_a_P(None, P)
-        self.logger.debug('Period updated: P = {}', P)
+        self.logger.debug('Period updated: P = {}.', P)
 
     @lazyproperty
     def omega(self):
