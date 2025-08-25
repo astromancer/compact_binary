@@ -1,7 +1,75 @@
+[project]
+name = "mCV"
+description = "Magnetic Cataclysmic Variables represented as plottable python objects"
+authors = [
+    {name = "Hannes Breytenbach", email = "hannes@saao.ac.za"}
+]
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = [
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Programming Language :: Python :: 3.8",
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Education",
+    "Operating System :: POSIX :: Linux"
+]
+dynamic = ["version", "readme"]
+
+requires-python = ">=3.8"
+dependencies = [
+    "astropy",
+    "scipy",
+    "matplotlib",
+    "more_itertools",
+    "numpy",
+    "loguru",
+
+    "recipes @ git+https://github.com/astromancer/recipes.git",
+    "scrawl @ git+https://github.com/astromancer/scrawl",
+]
+
+[project.optional-dependencies]
+tests = ["pytest", "tox>=4.21", "tox-uv"]
+docs = [ 
+    "setuptools_scm", 
+    "sphinx>=7.1",
+    "sphinx-rtd-theme>=0.4.3",
+    "sphinx_copybutton"
+]
+dev = ["uv", "ruff", "mCV[tests, docs]"]
+
+[dependency-groups]
+tests = ["mCV[tests]"]
+docs = ["mCV[docs]"]
+dev = ["mCV[dev]"]
+
+[project.urls]
+Homepage = "https://github.com/astromancer/mCV"
+Issues = "https://github.com/astromancer/mCV/issues"
+# Repository  = "https://github.com/astromancer/mCV"
+# Changelog = "https://github.com/astromancer/mCV/blob/main/CHANGELOG.md"
+
+
+# ---------------------------------------------------------------------------- #
+# Build
+# ---------------------------------------------------------------------------- #
 [build-system]
+build-backend = "setuptools.build_meta"
 requires = [
-    "setuptools>=42",
+    "setuptools",
     "setuptools_scm[toml]>=3.4",
     "wheel",
+    "six"
 ]
-build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {attr = "mCV._version.version"}
+readme = {file = "README.md", content-type = "text/markdown"}
+
+[tool.setuptools_scm]
+write_to = "src/mCV/_version.py"
