@@ -4,7 +4,7 @@ from mpl_toolkits.mplot3d.art3d import Line3DCollection
 
 # local
 from mCV.bfield import dipole_fieldline
-from recipes.transforms import sph2cart
+from recipes.math.transforms import sph2cart
 
 # binary parameters
 # cv = CV(m1=0.68 * Mo,     # primary mass (solar masses)

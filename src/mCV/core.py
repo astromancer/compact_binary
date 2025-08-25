@@ -1,29 +1,22 @@
 
 
-# std
-import textwrap as txw
-
 # third-party
 import numpy as np
 import matplotlib.pyplot as plt
 
-# local
-from recipes import pprint as pp
 
 # relative
 from .wd import MagneticWhiteDwarf, WhiteDwarf
-from .roche.core import Axes3DHelper, BinaryParameters, Ro, RocheLobes
+from .roche.core import Axes3DHelper, RocheLobes
 
 
 class ParameterDescriptor:
-    def __init__(self, name):
+    def __init__(self, name, ):
         self.name = str(name)
 
     def __get__(self, instance, kls=None):
-        if instance is None:
-            return self  # lookup from class
-
-        return getattr(instance.roche.u, self.name)
+        return (self if instance is None # lookup from class
+                else getattr(instance.roche.u, self.name))
 
     def __set__(self, instance, value):
         setattr(instance.roche.u, self.name, value)

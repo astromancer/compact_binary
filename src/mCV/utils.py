@@ -2,6 +2,7 @@
 import inspect
 
 # third-party
+from loguru import logger
 from astropy import units as u
 
 # local
@@ -36,6 +37,10 @@ def get_unit_string(val, default='', style='latex'):
     return unit.to_string(style).strip('$')
 
 
+def _repr_type(kls):
+    return f'{kls.__module__}.{kls.__name__}'
+
+
 class default_units(Decorator):
     """
     Decorator for applying default units to function input parameters.
@@ -44,27 +49,17 @@ class default_units(Decorator):
     def __init__(self, default_units=(), **kws):
         self.sig = None     # placeholder
         self.default_units = dict(default_units, **kws)
-        for unit in self.default_units.values():
-            assert isinstance(unit, u.UnitBase)
+        for name, unit in self.default_units.items():
+            if not isinstance(unit, u.UnitBase):
+                raise TypeError(
+                    f'Default unit for parameter {name!r} should be of type '
+                    f'{_repr_type(u.UnitBase)!r} not '
+                    f'{_repr_type(type(unit))!r}.'
+                )
 
     def __call__(self, func):
         self.sig = inspect.signature(func)
         return super().__call__(func)
-
-    def apply(self, *args, **kws):
-        # positional params
-        if args:
-            new_args = (val * unit if no_unit(val) and unit else val
-                        for val, unit in zip(args, self.default_units.values()))
-            return (next, tuple)[len(args) > 1](new_args)
-
-        # keyword params
-        return {name: (val * unit  # NOTE: >> does not copy underlying data
-                       if no_unit(val) and
-                       ((unit := self.default_units.get(name)) is not None)
-                       else
-                       val)
-                for name, val in kws.items()}
 
     def __wrapper__(self, func, *args, **kws):
         ba = self.sig.bind(*args, **kws).arguments

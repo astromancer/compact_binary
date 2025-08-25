@@ -1,5 +1,5 @@
 from mCV.roche.core import RocheLobe
-from recipes.transforms import cart2sph
+from recipes.math.transforms import cart2sph
 
 import matplotlib.pyplot as plt
 import numpy as np

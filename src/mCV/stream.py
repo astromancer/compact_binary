@@ -1,19 +1,20 @@
 
 # std
-from recipes.transforms import pol2cart, sph2cart
-from recipes.transforms.rotation import rotation_matrix
 import numbers
 
 # third-party
 import numpy as np
-from astropy.constants import k_B, u as atomic_mass
 from astropy.units import Kelvin, meter
+from astropy.constants import k_B, u as atomic_mass
 from scipy.stats import maxwell
-from scipy.integrate import odeint, solve_ivp
+from scipy.integrate import solve_ivp
+from scipy.interpolate import interp1d
+
+# local
+from recipes.math.transforms import pol2cart, rotation_matrix
 
 # relative
 from .roche import RocheSolver
-from scipy.interpolate import interp1d
 
 
 SOLAR_MEAN_MOLECULAR_MASS = 0.53
@@ -228,7 +229,7 @@ class BallisticStream(RocheSolver):
 class FakeMagnetoBallisticStream(BallisticStream):
     def trajectory(self, npart=100, nt=101, tmax=0.75, rv=None, B_thresh=1e3):
 
-        from recipes.transforms import sph2cart
+        from recipes.math.transforms import sph2cart
 
         xyz = self.l1_spray(npart, nt, tmax, rv)
 

@@ -16,7 +16,7 @@ from mpl_toolkits.mplot3d.art3d import Line3DCollection
 # local
 from recipes.array import fold
 from recipes import pprint as pp
-from recipes.transforms import sph2cart
+from recipes.math.transforms import sph2cart
 
 
 # ---------------------------------------------------------------------------- #
@@ -31,7 +31,7 @@ _POW10 = {-1: 0.1,
 
 def format_x10(n, _pos=None):
     n = int(n)
-    return str(_POW10.get(n, None) or rf'10^{{{n}}}').join('$$')
+    return str(_POW10.get(n) or rf'10^{{{n}}}').join('$$')
 
 
 # def float_as_pi_frac(n, _pos=None):

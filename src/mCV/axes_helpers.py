@@ -1,11 +1,6 @@
 
-# std
-from collections import defaultdict
-
 # third-party
 import numpy as np
-import numpy as np
-import matplotlib.pyplot as plt
 import matplotlib.pyplot as plt
 from mpl_toolkits.mplot3d.art3d import Line3DCollection
 from astropy import units as u
@@ -15,8 +10,8 @@ from astropy.utils import lazyproperty
 from recipes.array import fold
 
 # relative
-from .utils import get_unit_string
 from .origin import Origin
+from .utils import get_unit_string
 
 
 def set_viewlim_equal(ax):
@@ -40,19 +35,22 @@ def get_axis_label(name, val, default_unit='', brackets='[]'):
 
 
 def fix_axes_offset_text(ax):
-    # return
+
     zax = ax.zaxis
     offsetText = zax.offsetText
-    if offset := offsetText.get_text():
+    if offsetText.get_text():
         # mute offset text
         offsetText.set_visible(False)
 
         # pp.METRIC_PREFIXES[zax.major.formatter.orderOfMagnitude]
         # .k.unit.to_string()
         # place with units in label
-        ax.set_zlabel(zax.label.get_text().replace(
-            r'\right]$',
-            fr'\times 10^{{{zax.major.formatter.orderOfMagnitude}}}\right]$'))
+        ax.set_zlabel(
+            zax.label.get_text().replace(
+                R'\right]$',
+                fR'\times 10^{{{zax.major.formatter.orderOfMagnitude}}}\right]$'
+            )
+        )
 
 
 # class Zbar:
@@ -90,7 +88,7 @@ class AxesHelper:
         return self.get_axes()
 
     def get_axes(self):
-        """Create the figure and  axes"""
+        """Create the figure and setup axes."""
         fig, ax = plt.subplots(**self._subplot_kws)
         self._label_axes(ax)
         self._cid = fig.canvas.mpl_connect('draw_event', self._on_first_draw)

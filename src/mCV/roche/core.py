@@ -27,14 +27,14 @@ from astropy.coordinates import CartesianRepresentation
 # local
 from recipes.array import fold
 from recipes import pprint as pp
-from recipes.dicts import AttrReadItem
-from recipes.transforms import sph2cart
+from recipes.containers.dicts import AttrReadItem
+from recipes.math.transforms import sph2cart
 from recipes.logging import LoggingMixin
-from recipes.misc import duplicate_if_scalar
+from recipes.containers.utils import duplicate_if_scalar
 
 # relative
 from ..axes_helpers import Axes3DHelper, SpatialAxes3D
-from ..utils import _check_units, default_units, get_unit_string, get_value
+from ..utils import _check_optional_units, default_units, get_unit_string, get_value
 
 
 # Module constants
@@ -692,7 +692,7 @@ class BinaryParameters(LoggingMixin):
         # if one of the masses are not given, we need either the orbital period
         # and the semi-major axis
 
-        _check_units(locals(), PARAM_PHYSICAL_TYPE)
+        _check_optional_units(locals(), PARAM_PHYSICAL_TYPE)
         self._q, self._m = self._resolve_q_m(q, m, m1, m2, a, P)
 
         # compute length scale (semi-major axis)

@@ -126,7 +126,7 @@ if __name__ == '__main__':
     # as you will see from the resulting figure. Below we use the same
     # symbols in the source code as in the paper for maximal clarity.
 
-    from scrawl.imagine import ImageDisplay
+    from scrawl.image import ImageDisplay
 
 
     def 𝜓(r, θ, 𝜙, q):
