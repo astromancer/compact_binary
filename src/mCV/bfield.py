@@ -4,6 +4,7 @@ Magnetic field models for stars
 
 
 # std
+from fractions import Fraction
 import numbers
 import warnings
 import functools as ftl
@@ -20,13 +21,12 @@ from matplotlib.patches import Circle
 from matplotlib.ticker import MaxNLocator
 from matplotlib.transforms import Affine2D
 from matplotlib.collections import LineCollection
+from mCV.roche.core import OverSpecifiedParameters
 from matplotlib.projections.polar import PolarAxes
 from loguru import logger
 from mpl_toolkits.mplot3d.art3d import Line3DCollection
 from astropy import units as u
 from astropy.constants import mu0
-from astropy.coordinates import (
-    BaseRepresentation, PhysicsSphericalRepresentation as SphericalCoords)
 from scipy.integrate import quad
 from scipy.misc import derivative
 from scipy.optimize import brentq
@@ -39,18 +39,17 @@ from recipes.array.fold import fold
 from recipes.string import named_items
 from recipes.oo.temp import temporarily
 from recipes.functionals import echo0, raises
-from recipes.transforms.rotation import EulerRodriguesMatrix
-from recipes.oo.property import ForwardProperty, lazyproperty
+from recipes.math.transforms import EulerRodriguesMatrix
+from recipes.oo.property import ForwardProperty, CachedProperty
 from recipes.dicts import AttrDict, invert, pformat as pformat_dict
-from recipes.transforms import cart2pol, cart2sph, pol2cart, sph2cart
+from recipes.math.transforms import cart2pol, cart2sph, pol2cart, sph2cart
 
 # relative
 from .roche import ARTIST_PROPS_3D, Ro
-from .utils import _check_optional_units, default_units, get_value, has_unit
+from .utils import default_units, get_value, has_unit
+from .axes_helpers import Axes3DHelper, OriginLabelledAxes, get_axis_label
 from .plotting_helpers import (pi_radian_formatter, theta_tickmarks,
-                               x10_formatter)
-from .axes_helpers import (Axes3DHelper, OriginLabelledAxes, SpatialAxes3D,
-                           get_axis_label)
+                               x10_formatter, pi_frac)
 
 
 # ---------------------------------------------------------------------------- #
@@ -99,6 +98,11 @@ CONFIG = AttrDict(
     n_loops_azimuth=4,
     rshells=1,
     cmap='jet',
+    cbar=dict(pad=0.1,
+              shrink=0.8,
+              aspect=30,
+              ticks=ticker.MaxNLocator(integer=True),
+              format=x10_formatter)
 )
 
 
@@ -111,8 +115,10 @@ CONFIG = AttrDict(
 def _repr_helper(obj, *attrs, symbols=None, **kws):
     symbols = symbols or {}
     attrs = (*attrs, *symbols.keys())
-    return pformat_dict({symbols.get(a, a): getattr(obj, a) for a in attrs},
-                        type(obj).__name__, str, '=', brackets='()', **kws)
+    return pformat_dict(
+        dict(zip(map(symbols.get, attrs, attrs), op.AttrGetter(*attrs)(obj))),
+        type(obj).__name__, str, '=', brackets='()', **kws
+    )
 
 
 # ---------------------------------------------------------------------------- #
@@ -332,7 +338,7 @@ def get_2d_axes_cart(fig):
     # ax.parasite.yaxis.offsetText.set_visible(False)
     ax.parasite.set(xlabel=r'$\theta$', xticks=xticks)
     ax.parasite.xaxis.set_major_formatter(pi_radian_formatter)
-    #ax.set(yscale='log', ylim=(0.1, 100))
+    # ax.set(yscale='log', ylim=(0.1, 100))
     ax.parasite.yaxis.set_ticklabels([])
 
     ax.grid()
@@ -515,7 +521,7 @@ def plot2d_multipoles(n, nrows=None, ncols=2, multipole=None, magnitude=1,
 
 class RotationMixin:
 
-    @lazyproperty
+    @CachedProperty
     def theta(self):
         """Magnetic colatitude."""
         return self._theta
@@ -527,7 +533,7 @@ class RotationMixin:
     # alias
     θ = theta
 
-    @lazyproperty
+    @CachedProperty
     def phi(self):
         """Magnetic longitude / azimuth."""
         return self._phi
@@ -539,7 +545,7 @@ class RotationMixin:
     # alias
     φ = phi
 
-    @lazyproperty(depends_on=(theta, phi))
+    @CachedProperty(depends_on=(theta, phi), read_only=True)
     def direction(self):
         """
         Directional unit vector of the magnetic axis. ie. The normalized dipole
@@ -547,7 +553,7 @@ class RotationMixin:
         """
         return sph2cart(1, self.theta, self.phi)
 
-    @lazyproperty(depends_on=(theta, phi))
+    @CachedProperty(depends_on=(theta, phi), read_only=True)
     def _rotation_matrix(self):
         return EulerRodriguesMatrix(
             (np.sin(self.phi), -np.cos(self.phi), 0), self.theta
@@ -572,6 +578,9 @@ class DegreeProperty:
         self._set_degree(degree)
 
     def _set_degree(self, degree):
+        if isinstance(degree, str):
+            degree = MULTIPOLE_DEGREES[degree]
+
         if degree < 1:
             raise ValueError(f'Degree of magnetic multipole field must be '
                              f'greater than 0. For example:\n{MULTIPOLE_NAMES}')
@@ -582,16 +591,16 @@ class DegreeProperty:
 
     l = degree
 
-    @lazyproperty
+    @CachedProperty
     def name(self):
         """Name of the field shape eg: dipole"""
         return MULTIPOLE_NAMES[self.degree]
 
-    @lazyproperty
+    @CachedProperty
     def odd(self):
         return bool(self.degree % 2)
 
-    @lazyproperty
+    @CachedProperty
     def even(self):
         return not self.odd
 
@@ -638,7 +647,7 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
     def xyz(self, θ, φ, rshells=CONFIG.rshells):
         """
         Cartesian distance from origin for axisymmetric field line at
-        colatitiude θ and azimuth φ. 
+        colatitiude θ and azimuth φ.
 
         Note that the magnetic field for a pure multipole is independent of φ,
         so the φ vector is used here merely to broadcast the output array.
@@ -655,20 +664,20 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
         super()._set_degree(degree)
         del self.theta0, self.theta_max
 
-    @lazyproperty  # (depends_on=DegreeProperty.degree)
+    @CachedProperty
     def theta0(self):
         return read_only(_alf1_theta_zeros(self.degree))
 
-    @lazyproperty(depends_on=theta0)
+    @CachedProperty(depends_on=theta0)
     def zeros_0_π(self):
         return read_only(np.hstack([self.theta0,
                                     π - self.theta0[(-1 - self.even)::-1]]))
 
-    @lazyproperty(depends_on=zeros_0_π)
+    @CachedProperty(depends_on=zeros_0_π)
     def theta_intervals(self):
         return fold(self.zeros_0_π, 2, 1, pad=False)
 
-    @lazyproperty  # (depends_on=DegreeProperty.degree)
+    @CachedProperty
     def theta_max(self):
         return theta_max(self.degree)
 
@@ -676,12 +685,12 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
     θc = θ0 = theta0
     θmax = theta_max
 
-    @lazyproperty(depends_on=theta_max)
+    @CachedProperty(depends_on=theta_max)
     def rmax(self):
         return self.r(self.θmax)
 
     # ------------------------------------------------------------------------ #
-    
+
     def _get_loop_index(self, theta, reflect=False):
         wind, remain = np.divmod(theta, π)
         # bins = self.theta0
@@ -868,7 +877,7 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
             *self._split_interval_by_loop(interval))
 
         if reflect:
-            logger.debug('Split and reflected intervals:\n{}', intervals)
+            logger.debug('Split and reflected intervals:\n{}.', intervals)
             return np.array(rloops), np.array(intervals)
 
         # intervals = np.zeros((len(_intervals), 2))
@@ -881,7 +890,7 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
         b = (signs < 0)
         intervals[b] = intervals[b, ::-1]
 
-        logger.debug('Split intervals:\n{}', intervals)
+        logger.debug('Split intervals:\n{}.', intervals)
         return np.array(loops), intervals
 
     def _split_interval_by_loop(self, interval):
@@ -918,7 +927,7 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
 
     # ------------------------------------------------------------------------ #
 
-    @lazyproperty
+    @CachedProperty
     def arc_lengths(self):
         """Estimate the arc length of all *l* loops"""
         s, _err = zip(*self._get_full_arc_lengths())
@@ -1219,14 +1228,17 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
         ax.plot(self.θmax, self.rmax, '*')  # ,  color=line.get_color())
         ax.plot(zeros, self.r(zeros), 'ks')
 
-    def _get_plot_coords_polar(self, interval, rshells=CONFIG.rshells,
-                               res=CONFIG.points_per_loop, bbox=None):
+    def _get_plot_vectors_polar(self, interval, rshells=CONFIG.rshells,
+                                res=CONFIG.points_per_loop, bbox=None):
+        # returns array of arrays
+        if bbox is not None:
+            raise NotImplementedError('TODO')
 
         base_coords = list(self._get_theta_r(interval, res))
         rshells = np.array(rshells, ndmin=1)
         coord_vectors = np.empty((len(rshells), len(base_coords)), object)
-
-        for (i, rs), (j, (θ, r)) in itt.product(*map(enumerate, (rshells, base_coords))):
+        for (i, rs), (j, (θ, r)) in itt.product(
+                *map(enumerate, (rshells, base_coords))):
             coord_vectors[i, j] = np.array([θ, rs * r])
 
         return coord_vectors
@@ -1234,7 +1246,7 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
     def _get_plot_vectors_xy(self, interval, rshells=CONFIG.rshells,
                              res=CONFIG.points_per_loop, bbox=None):
 
-        θ_r = self._get_plot_coords_polar(interval, rshells, res, bbox)
+        θ_r = self._get_plot_vectors_polar(interval, rshells, res, bbox)
         # (shells, loops) (colatitude, spatial dimension)
         xy = np.empty(θ_r.shape, object)
         for (i, j), (θ, r) in np.ndenumerate(θ_r):
@@ -1246,7 +1258,7 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
                               res=CONFIG.points_per_loop, bbox=None):
 
         φ = np.array(phi, ndmin=2).T
-        θ_r = self._get_plot_coords_polar(interval, rshells, res, bbox)
+        θ_r = self._get_plot_vectors_polar(interval, rshells, res, bbox)
         # (shells, loops, azimuth) (colatitude, spatial dimension)
         xyz = np.empty((*θ_r.shape, φ.size), object)
         for (i, j), (θ, r) in np.ndenumerate(θ_r):
@@ -1278,7 +1290,8 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
         if projection == 'polar':
             ax.set_rlim(0, 1.025 * rshells.max() * self.rmax.max())
         else:
-            ax.autoscale_view()
+            # ax.autoscale_view()
+            ax.auto_scale_xyz(*segments.T)
 
         return art
 
@@ -1317,24 +1330,15 @@ class MultipoleFieldLines(DegreeProperty, Axes3DHelper):
 MultipoleFieldlines = MultipoleFieldLines
 
 
-class PhysicalMultipoleFieldLines(MultipoleFieldLines,
-                                  RotationMixin,
-                                  OriginLabelledAxes):
+class PhysicalMultipoleFieldLines(MultipoleFieldLines):
 
-    def __init__(self, degree, radius, origin=ORIGIN_DEFAULT, theta=0, phi=0):
-        #  - origin of the magnetic moment
+    def __init__(self, degree, radius):
+
         super().__init__(degree)
         self.radius = radius
-        self.origin = origin
-        self.theta = theta
-        self.phi = phi
 
     def __repr__(self):
-        return _repr_helper(self, symbols=dict(degree='l',
-                                               # origin='o',
-                                               radius='r',
-                                               theta='θ', phi='φ'),
-                            newline='')
+        return _repr_helper(self, 'l', 'r', newline='')
 
     # ------------------------------------------------------------------------ #
 
@@ -1352,11 +1356,11 @@ class PhysicalMultipoleFieldLines(MultipoleFieldLines,
 
     rmin = radius
 
-    # @lazyproperty  # (depends_on=radius)
+    # @CachedProperty  # (depends_on=radius)
     # def theta0(self):
     #     return read_only(self.solve_theta(self.radius)))
 
-    @lazyproperty  # (depends_on=radius)
+    @CachedProperty  # (depends_on=radius)
     def theta_intervals(self):
         return read_only(self.solve_theta(self.radius).reshape((-1, 2)))
 
@@ -1422,8 +1426,8 @@ class PhysicalMultipoleFieldLines(MultipoleFieldLines,
 
         yield from zip(loops, rloops, reflected, winds, signs)
 
-    def _get_plot_coords_polar(self, interval, rshells=CONFIG.rshells,
-                               res=CONFIG.points_per_loop, bbox=None):
+    def _get_plot_vectors_polar(self, interval, rshells=CONFIG.rshells,
+                                res=CONFIG.points_per_loop, bbox=None):
 
         # first get the base loop coord vectors r, θ
         (i, j) = self.get_loop_index(interval)
@@ -1439,6 +1443,7 @@ class PhysicalMultipoleFieldLines(MultipoleFieldLines,
         # solve surface intersection points for each shell
         rshells = np.array(rshells, ndmin=1)
         coord_vectors = np.empty((len(rshells), len(base_coords)), object)
+        # TODO: cache to avoid unnecessary recompute
         for i, rs in enumerate(rshells):
             # optimize for rs == 1
             if rs == 1:
@@ -1461,23 +1466,25 @@ class PhysicalMultipoleFieldLines(MultipoleFieldLines,
 
         return coord_vectors
 
-    def _get_plot_vectors_xyz(self, interval, phi=0, rshells=CONFIG.rshells,
-                              res=CONFIG.points_per_loop, bbox=None):
-        # field line coordinates
-        # (shells, loops) (colatitude, spatial dimension)
-        xyz = super()._get_plot_vectors_xyz(interval, phi, rshells, res, bbox)
+    # def _get_plot_vectors_xyz(self, interval, phi=0, rshells=CONFIG.rshells,
+    #                           res=CONFIG.points_per_loop, bbox=None):
+    #     # field line coordinates
+    #     # (shells, loops) (colatitude, spatial dimension)
+    #     xyz = super()._get_plot_vectors_xyz(interval, phi, rshells, res, bbox)
 
-        # Rotate
-        xyz = np.vectorize(np.einsum, 'O', excluded={0, 1})(
-            'ij,...hj', np.eye(3), xyz
-        )
+    #     # Rotate
+    #     xyz = np.vectorize(np.einsum, 'O', excluded={0, 1})(
+    #         'ij,...hj', self._rotation_matrix, xyz
+    #     )
 
-        # Translate
-        # duplicate origin without copy
-        xyz0 = np.empty(1, object)
-        xyz0[0] = np.array(self.origin)
-        xyz += as_strided(xyz0, xyz.shape, [0] * xyz.ndim)
-        return xyz
+    #     # # apply default spatial units
+    #     # xyz = self._apply_default_spatial_units(xyz)
+
+    #     # Translate
+    #     # duplicate origin without copy
+    #     xyz0 = np.empty(1, object)
+    #     xyz0[0] = np.array(self.origin)  # FIXME Quantity
+    #     return xyz + as_strided(xyz0, xyz.shape, [0] * xyz.ndim)
 
     def plot2d(self, ax=None, interval=(0, _2π), rshells=CONFIG.rshells,
                res=CONFIG.points_per_loop, bbox=None,
@@ -1504,6 +1511,22 @@ class MagneticFlux:
     """Base class for magnetic flux deensity computation."""
 
     def H(self, xyz):
+        """
+        Magnetic field strength (H-field) at cartesian position *xyz*.
+
+        If *xyz* is in units of [m], and magnetic moment is in units of [J/T],
+        then the H-field has units of [A/m].
+
+        Parameters
+        ----------
+        xyz : [type]
+            [description]
+
+        Returns
+        -------
+        [type]
+            [description]
+        """
         raise NotImplementedError
 
     def B(self, xyz):
@@ -1525,7 +1548,7 @@ class MagneticFlux:
         return np.linalg.norm(self.B(xyz), axis=-1)
 
 
-class IdealMultipole(MagneticFlux, DegreeProperty):
+class IdealMultipole(MagneticFlux, DegreeProperty, Axes3DHelper):
     """
     Pure axissymetric dipole / quadrupole / octupole etc
     """
@@ -1562,10 +1585,9 @@ class IdealMultipole(MagneticFlux, DegreeProperty):
 
     def B(self, xyz):
         # compute in spherical and transfrom back to cartesian
-        r, θ, _ = cart2sph(*xyz)
-        return np.tensordot(self._rotation_matrix.T, self.B_sph(r, θ), 1)
+        return self.B_sph(*cart2sph(*xyz))
 
-    def B_sph(self, r, θ):
+    def B_sph(self, r, θ, φ=0):
         # for axisymmetric multipoles only the m = 0 component is present
 
         l = self.degree
@@ -1577,46 +1599,18 @@ class IdealMultipole(MagneticFlux, DegreeProperty):
         B = np.zeros_like(r, shape=(3, *r.shape))
         B[:, r.mask] = np.ma.masked
         B[0] = Br = c * lpmv(0, l, cosθ)
-        B[1] = Bθ = c * lpmv(0, l + 1, cosθ) - Br * cosθ
-        # B[1] = Bθ = c * lpmv(0, l + 1, cosθ) - Br * cosθ
+        B[1] = c * lpmv(0, l + 1, cosθ) - Br * cosθ  # Bθ =
         return B
 
     # Plotting
     # ------------------------------------------------------------------------ #
+    def get_fieldlines(self, interval, phi=0, rshells=CONFIG.rshells,
+                       res=CONFIG.points_per_loop, bbox=None):
+        # apply default spatial units
+        # xyz = self._apply_default_spatial_units(xyz)
 
-    def plot2d(self, ax=None, interval=(0, _2π), rshells=CONFIG.rshells,
-               res=CONFIG.points_per_loop, cmap=CONFIG.cmap, projection='polar',
-               **kws):
-
-        # get axes
-        if ax is None:
-            if projection not in AXES_FACTORY:
-                raise ValueError(f'Invalid projection: {projection!r}. Use one'
-                                 f' of {AXES_FACTORY.keys()} instead.')
-            #
-            _, ax = AXES_FACTORY[projection]()
-
-        # get field line coordinates
-        # (shells, loops) (colatitude, spatial dimension)
-        rshells = np.array(rshells, ndmin=1)
-        fieldlines = self.fieldlines._get_plot_vectors_xy(interval, rshells, res)
-
-        # get segments, flux density
-        segments, flux = self._make_segments_array(interval, fieldlines)
-
-        # plot
-        art = plot_lines(ax, segments, cmap=cmap, array=np.log10(flux), **kws)
-        ax = art.axes
-
-        # array=(array := np.log10(get_value(flux))),
-        # clim=(max(np.floor(m := array.min()), m),
-        #     max(np.ceil(m := array.max()), m))
-        if projection == 'polar':
-            ax.set_rlim(0, 1.025 * rshells.max() * self.fieldlines.rmax.max())
-        else:
-            ax.autoscale_view()
-
-        return art  # , line2
+        return self.fieldlines._get_plot_vectors_xyz(interval, phi, rshells,
+                                                     res, bbox)
 
     def _make_segments_array(self, interval, fieldlines):
         # loops, _ = self.fieldlines.split_interval_by_loop(interval)
@@ -1648,30 +1642,77 @@ class IdealMultipole(MagneticFlux, DegreeProperty):
 
         return segments, flux_density
 
+    def plot2d(self, ax=None, interval=(0, _2π), phi=0, rshells=CONFIG.rshells,
+               res=CONFIG.points_per_loop, cmap=CONFIG.cmap, projection='polar',
+               **kws):
+
+        # TODO: plot equipotentials
+
+        # get axes
+        if ax is None:
+            if projection not in AXES_FACTORY:
+                raise ValueError(f'Invalid projection: {projection!r}. Use one'
+                                 f' of {AXES_FACTORY.keys()} instead.')
+            #
+            _, ax = AXES_FACTORY[projection]()
+
+        # get field line coordinates
+        # (shells, loops) (colatitude, spatial dimension)
+        rshells = np.array(rshells, ndmin=1)
+        fieldlines = self.get_fieldlines(interval, phi, rshells, res)
+
+        if (cmap is not False):
+            # get segments, flux density
+            segments, flux = self._make_segments_array(interval, fieldlines)
+
+        # plot
+        art = plot_lines(ax, segments, cmap=cmap, array=np.log10(flux), **kws)
+        ax = art.axes
+
+        # array=(array := np.log10(get_value(flux))),
+        # clim=(max(np.floor(m := array.min()), m),
+        #     max(np.ceil(m := array.max()), m))
+        if projection == 'polar':
+            ax.set_rlim(0, 1.025 * rshells.max() * self.fieldlines.rmax.max())
+        else:
+            # ax.autoscale_view()
+            ax.auto_scale_xyz(*segments.T)
+
+        return art  # , line2
+
     # alias
     plot2D = plot2d
 
     def plot3d(self, ax=None, interval=(0, _2π), nshells=3,
-               naz=CONFIG.n_loops_azimuth,
-               res=CONFIG.points_per_loop, bbox=None, **kws):
+               naz=CONFIG.n_loops_azimuth, res=CONFIG.points_per_loop,
+               bbox=None, cmap=CONFIG.cmap, **kws):
         # TODO: each field line is split into sections so that the projection
         # zorder gets calculated correctly for all viewing angles. Fieldlines
         # terminate on star surface. ???
 
         # collate artist graphical properties
-        kws = {**ARTIST_PROPS_3D.bfield, **kws}
+        # kws = {**ARTIST_PROPS_3D.bfield, **kws}
 
-        phi = np.linspace(0, _2π, naz + 1)
-        rshells = np.arange(1, nshells + 1)
+        fieldlines = self.get_fieldlines(
+            interval,
+            phi=np.linspace(0, _2π, naz + 1),
+            rshells=np.arange(1, nshells + 1),
+            res=res
+        )
 
-        fieldlines = self.fieldlines._get_plot_vectors_xyz(
-            interval, phi, rshells, res)
+        if do_cmap := (cmap is not False):
+            # get segments, flux density
+            segments, flux = self._make_segments_array(interval, fieldlines)
+            kws.update(array=np.log10(get_value(flux)))
+            # array=(array := np.log10(get_value(flux))),
+            # clim=(max(np.floor(m := array.min()), m),
+            #     max(np.ceil(m := array.max()), m))
+        else:
+            segments = fieldlines
 
-        # get segments, flux density
-        segments, flux = self._make_segments_array(interval, fieldlines)
+        art = Line3DCollection(segments, **kws)
 
-        art = Line3DCollection(segments, array=np.log10(flux), **kws)
-        ax = ax or SpatialAxes3D().axes
+        ax = ax or self.axes
         ax.add_collection3d(art)
 
         # ax.auto_scale_xyz(*fieldlines[-1, -1, 0].T)
@@ -1681,65 +1722,208 @@ class IdealMultipole(MagneticFlux, DegreeProperty):
         lim = [-d, d]
         ax.set(xlim=lim, ylim=lim, zlim=lim)
 
-        # art = plot_lines_polar(ax,
-        #                        segments,
-        #                        cmap='jet',
-        #                        array=np.log10(array))
-        # ax = art.axes
+        if do_cmap:
+            cb = ax.figure.colorbar(art, ax=ax, **CONFIG.cbar)
+            self._label_cbar(cb, flux)
 
-        # cmap=cmap,
-        #                          array=(array := np.log10(get_value(flux))),
-        #                          clim=(max(np.floor(m := array.min()), m),
-        #                                max(np.ceil(m := array.max()), m))
-
-        # line, = ax.plot(theta, r, **kws)
-        # line2, = ax.plot(theta + π, r, **kws)
-        # ax.plot(theta, lpmv(1, l, np.cos(theta)))
-        # ax.set_rlim(0, 1.025 * np.array(rshells).max() * self.fieldlines.rmax.max())
         return art
+
+    def _label_cbar(self, cbar, flux, label=r'B\left(r, \theta)\right)'):
+        return cbar.ax.text(0, 1.05, get_axis_label(label, flux),
+                            ha='left', transform=cbar.ax.transAxes)
 
 
 # alias
 PureMultipole = IdealMultipole
 
 
-class PhysicalMultipole(IdealMultipole, RotationMixin, OriginLabelledAxes):
+class Vector:
+    """
+    A vector class. Represented internally in spherical coordinates.
+    """
+
+    def __init__(self, xyz):
+        self.xyz = xyz
+
+    def __repr__(self):
+        return f'{self.__class__.__name__}{self.xyz}'
+
+    # Constructors
+    # ------------------------------------------------------------------------ #
+
+    @classmethod
+    def from_polar(cls, r, theta):
+        raise NotImplementedError
+
+    @classmethod
+    def from_spherical(cls, r, theta, phi):
+        obj = object.__new__(cls)
+        obj.rθφ = (r, theta, phi)
+        return obj
+
+    @classmethod
+    def from_cylindrical(cls, ρ, φ, z):
+        raise NotImplementedError
+
+    # Spherical
+    # ------------------------------------------------------------------------ #
+    @CachedProperty
+    def r(self):
+        return self._r
+
+    @r.setter
+    def r(self, r):
+        if r < 0:
+            raise ValueError('`r` cannot be negative.')
+
+        self._r = float(r)
+
+    # alias
+    magnitude = norm = r
+
+    @CachedProperty
+    def theta(self):
+        """colatitude."""
+        return self._theta
+
+    @theta.setter
+    def theta(self, theta):
+        self._theta = abs(float(theta))
+
+    # alias
+    θ = theta
+
+    @CachedProperty
+    def phi(self):
+        """longitude / azimuth."""
+        return self._phi
+
+    @phi.setter
+    def phi(self, phi):
+        self._phi = float(phi)
+
+    # alias
+    φ = phi
+
+    @CachedProperty(depends_on=(r, theta, phi))
+    def rθφ(self):
+        return (self.r, self.theta, self.phi)
+
+    @rθφ.setter
+    def rθφ(self, rθφ):
+        assert np.size(rθφ) == 3
+        self.r, self.theta, self.phi = rθφ
+
+    # alias
+    spherical = sph = rθφ
+
+    # Cartesian
+    # ------------------------------------------------------------------------ #
+
+    @CachedProperty(depends_on=(r, theta, phi))
+    def xyz(self):
+        """Vector expressed in Cartesian coordinates."""
+        return sph2cart(*self.rθφ)
+
+    @xyz.setter
+    def xyz(self, xyz):
+        self.rθφ = cart2sph(*xyz)
+
+    # alias
+    cartesian = cart = xyz
+
+    @property
+    def x(self):
+        return self.xyz[0]
+
+    @x.setter
+    def x(self, x):
+        self.xyz = (x, self.y, self.z)
+
+    @property
+    def y(self):
+        return self.xyz[1]
+
+    @y.setter
+    def y(self, y):
+        self.xyz = (self.x, y, self.z)
+
+    @property
+    def z(self):
+        return self.xyz[2]
+
+    @z.setter
+    def z(self, z):
+        self.xyz = (self.x, self.y, z)
+
+    # Cylindrical
+    # ------------------------------------------------------------------------ #
+
+    @CachedProperty(depends_on=(r, theta, phi))
+    def ρφz(self):
+        raise NotImplementedError
+        # return sph2cyl(*self.rθφ)
+
+    # alias
+    cylindrical = cyl = ρφz
+
+    # Rotation
+    # ------------------------------------------------------------------------ #
+    @CachedProperty(depends_on=(theta, phi))
+    def _rotation_matrix(self):
+        # rotation matrix that rotates the unit z-vector to parallel with this
+        # vector
+        return EulerRodriguesMatrix(
+            (np.sin(self.phi), -np.cos(self.phi), 0), self.theta
+        ).matrix
+
+    def rotate(self, axis, angle):
+        """
+        Rotate this vector about the *axis* by an *angle* in radians. Return an
+        of the same class.
+        """
+        return self.__class__(
+            EulerRodriguesMatrix(axis, angle).matrix @ self.xyz
+        )
+
+
+class UnitVector(Vector):
+
+    @CachedProperty
+    def r(self):
+        return 1
+
+
+# class VectorField(Vector):
+
+
+class PhysicalMultipole(IdealMultipole):
 
     # forwarded properties
-    radius = ForwardProperty('fieldlines.radius')
-    origin = ForwardProperty('fieldlines.origin')
+    radius = r = ForwardProperty('fieldlines.radius')
 
-    def __init__(self, degree=1, radius=1,  magnitude=1, origin=ORIGIN_DEFAULT,
-                 theta=0, phi=0):
-        #     """
-        #     Pure multipole field with a reference *magnitude* (flux density) at some
-        #     reference *radius*.
+    _repr_kws = dict(
+        newline='',
+        symbols=dict(degree='l',
+                     magnitude='B0',
+                     radius='r')
+    )
 
-        #     Parameters
-        #     ----------
-        #     magnitude : int, optional
-        #         [description], by default 1
-        #     radius : int, optional
-        #         [description], by default 1
-        #     degree : int, optional
-        #         [description], by default 1
-        #     theta : int, optional
-        #         [description], by default 0
-        #     phi : int, optional
-        #         [description], by default 0
-
-        #     Examples
-        #     --------
-        #     >>>
-        #     """
+    def __init__(self, degree=1, radius=1, magnitude=1):
+        """
+        Pure multipole field with a reference *magnitude* (flux density) at some
+        reference *radius*.
+        """
 
         self.fieldlines = PhysicalMultipoleFieldLines(degree, radius)
         self.magnitude = magnitude
 
     def __repr__(self):
-        return f'{self.__class__.__name__}(l={self.degree}, r={self.radius})'
+        return _repr_helper(self, **self._repr_kws)
 
-    @property
+    # ------------------------------------------------------------------------ #
+
+    @CachedProperty
     def magnitude(self):
         return self._magnitude
 
@@ -1751,10 +1935,33 @@ class PhysicalMultipole(IdealMultipole, RotationMixin, OriginLabelledAxes):
         assert magnitude >= 0
         self._magnitude = magnitude
 
-    def B_sph(self, r, θ):
+    # alias
+    B0 = north_pole_flux = north_pole_flux_density = magnitude
+
+    def B_sph(self, r, θ, φ=0):
         # for axisymmetric multipoles only the m = 0 component is present
         r = np.ma.masked_where(r < self.radius, r)
-        return super().B_sph(r, θ) * self.magnitude * self.radius ** (self.l + 2)
+        return super().B_sph(r, θ, φ) * self.magnitude * self.radius ** (self.l + 2)
+
+    # Plotting
+    # ------------------------------------------------------------------------ #
+
+    def _make_segments_array(self, interval, fieldlines):
+
+        segments, flux = super()._make_segments_array(interval, fieldlines)
+
+        # unit = None
+        if has_unit(flux):
+            # unit = next((b for b in self.moment.unit.bases if
+            #              b.physical_type == 'magnetic flux density'))
+            flux = flux.to(self.magnitude.unit)
+
+        return segments, flux
+
+    def _label_cbar(self, cbar, flux, label=None):
+        phi = ', \phi' if self.phi else ''
+        label = rf'B\left(r, \theta{phi})\right)'
+        return super()._label_cbar(cbar, flux, label)
 
     # def fieldline(self, θ, φ, rscale=1):
 
@@ -1769,110 +1976,256 @@ class PhysicalMultipole(IdealMultipole, RotationMixin, OriginLabelledAxes):
 
     #     return np.moveaxis(np.asanyarray(sph2cart(r, θ, φ)), 0, -1)
 
-    # def _angle_solver(self, θ, rshell):
-    #     _angle_solver(self.l, θ, self.radius / rshell)
 
-    # def _fieldlines(self, shells, naz=5, res=CONFIG.points_per_loop, bbox=None, rmin=0):
-    #     #
-    #     fieldlines, flux_density = super()._fieldlines(shells, naz, res,
-    #                                                    bbox, rmin)
+def _pretty_pi_frac(n):
+    if n == 0:
+        return '0'
 
-    #     # tilt
-    #     if self.phi or self.theta:
-    #         # 3D rotation!
-    #         fieldlines = np.rollaxis(
-    #             np.tensordot(self._rotation_matrix, fieldlines, (0, -1)),
-    #             0, fieldlines.ndim)
+    f = Fraction(n / π)
+    f = f.limit_denominator()
+    if f.denominator > 20:
+        return str(round(n, 5))
 
-    #     # apply default spatial units
-    #     fieldlines = self._apply_default_spatial_units(fieldlines)
+    return pi_frac.unicode(f)
 
-    #     # shift to origin
-    #     fieldlines += self.origin.T
 
-    #     return fieldlines, flux_density
+class TransformedMultipole(PhysicalMultipole, RotationMixin, OriginLabelledAxes):
 
-    # # def get_theta_fieldline(self, res=50):
+    # repr symbols
+    _repr_kws = dict(
+        newline='',
+        symbols={'degree':     'l',
+                 'magnitude':  'B0',
+                 'radius':     'r',
+                 'axis.theta': 'θ',
+                 'axis.phi':   'φ'},
+        rhs={'θ': _pretty_pi_frac,
+             'φ': _pretty_pi_frac}
+    )
 
-    # #     return get_theta_fieldlines(self.degree, self.radius)
+    #
+    _rotation_matrix = ForwardProperty('axis._rotation_matrix')
 
-    # def plot2d(self, ax=None, interval=(0, _2π), rshells=CONFIG.rshells,
-    #            res=CONFIG.points_per_loop, cmap=CONFIG.cmap, **kws):
+    # @api.synonymns(l='degree', r='radius')
+    def __init__(self, degree=1, radius=1, magnitude=1,
+                 origin=ORIGIN_DEFAULT, axis=(0, 0, 0),
+                 *, theta=0, phi=0):
 
-    #     # field line coordinates
-    #     # (shells, loops) (colatitude, spatial dimension)
-    #     fieldlines = self.fieldlines._get_plot_vectors_xy(interval, rshells, res)
+        #  - origin of the magnetic moment
+        super().__init__(degree, radius, magnitude)
+        self.origin = origin
 
-    #     fieldline += xy0
+        if theta or phi:
+            if np.any(axis):
+                raise OverSpecifiedParameters(
+                    f'{self.__class__.__name__} received both `axis` and '
+                    f'`theta` or `phi` angles as parameters. These are '
+                    f'degenerate parameters for the magnetic axis. This class '
+                    f'should be initialized with either axis or angle '
+                    f'parameters, not both.'
+                )
 
-    # def plot2d(self, ax=None, interval=(0, _2π), rshells=CONFIG.rshells,
-    #            res=CONFIG.points_per_loop, **kws):  # projection='polar'
-    #     # all we need to to is get that appropriate interval here
-    #     # if interval is None:
-    #     #     start = self.fieldlines.theta_intervals[0, 0]
-    #     #     interval = (start, _2π - start)
-    #     #     logger.debug('No interval given by user, using: {}', interval)
+            self._axis = UnitVector.from_spherical(1, theta, phi)
+        else:
+            self._axis = UnitVector(axis)
 
-    #     return super().plot2d(ax, interval, rshells, res, **kws)
+    # ------------------------------------------------------------------------ #
+    @CachedProperty
+    def axis(self):
+        return self._axis
 
-    # def _make_segments_array(self, interval, fieldlines):
-    #     sizes = np.vectorize(len)(fieldlines)
-    #     logger.debug('sizes: {}', sizes)
-    #     size = (sizes - 1).sum()
-    #     segments = np.empty((size, 2, 2))
-    #     array = np.empty(size)
-    #     i = 0
-    #     for xy in fieldlines.ravel():
-    #         seg = fold(xy, 2, 1, pad=False)
-    #         j = i + len(seg)
-    #         segments[i:j] = seg
+    @axis.setter
+    def axis(self, axis):
+        self._axis = UnitVector(axis)
 
-    #         # NOTE: since flux density indep of phi, this calculation is not
-    #         # repeated unnecessarily for different phi here
-    #         array[i:j] = np.linalg.norm(self.B_sph(*cart2pol(*seg.mean(1).T)),
-    #                                     axis=0)
-    #         i = j
-    #     return segments, array
+    # ------------------------------------------------------------------------ #
+    def B_sph(self, r, θ, φ=0):
+        return np.tensordot(self._rotation_matrix.T,
+                            super().B_sph(r, θ, φ),
+                            1)
 
-    # def plot2d(self, ax, shells=1, res=CONFIG.points_per_loop, phi=0, cmap='jet', **kws):  # projection='polar'
+    # Plotting
+    # ------------------------------------------------------------------------ #
 
-    #     # TODO: cmap
+    def get_fieldlines(self, interval, phi=0, rshells=CONFIG.rshells,
+                       res=CONFIG.points_per_loop, bbox=None):
 
-    #     # calculate zeros of associated Legendre function, so we include those
-    #     # points in the plotting domain
-    #     shells = np.atleast_1d(np.asanyarray(shells))
-    #     for rshell in shells:
-    #         # arrays = []
-    #         thetas = [np.hstack([np.nan, th, np.nan])
-    #                   for th in get_theta_fieldlines(self.degree, self.radius / rshell)]
+        # field line coordinates
+        # (shells, loops) (colatitude, spatial dimension)
+        xyz = super().get_fieldlines(interval, phi, rshells, res, bbox)
 
-    #     r = self._fieldline_radial(theta, phi).T
-    #     B = self.B_sph(r, theta)
-    #     flux = np.sqrt(np.square(self.B_sph(r, theta)).sum(0))
+        # Rotate
+        xyz = np.vectorize(np.einsum, 'O', excluded={0, 1})(
+            'ij,...hj', self._rotation_matrix, xyz
+        )
 
-    #     # reflect
-    #     theta = np.hstack([theta, theta + π])
-    #     r = np.hstack([r, r])
-    #     flux = np.hstack([flux, flux])
-    #     flux[flux.mask] = 1e-9
+        # # apply default spatial units
+        # xyz = self._apply_default_spatial_units(xyz)
 
-    #     if cmap is not False:
-    #         lines, _ = colorline(ax, np.array([theta, r]), False,
-    #                              cmap=cmap,
-    #                              array=(array := np.log10(get_value(flux))),
-    #                              clim=(max(np.floor(m := array.min()), m),
-    #                                    max(np.ceil(m := array.max()), m)))
+        # Translate
+        # duplicate origin without copy
+        xyz0 = np.empty(1, object)
+        xyz0[0] = np.array(self.origin)  # FIXME Quantity
+        return xyz + as_strided(xyz0, xyz.shape, [0] * xyz.ndim)
 
-    #     cb = ax.figure.colorbar(lines, ax=ax, shrink=0.75)
-    #     # cb.ax.set_ylabel(r'$\theta\ [rad]$', rotation=0, labelpad=20,
-    #     #                  usetex=True)
 
-    #     # )
+class MagneticDipole(TransformedMultipole):
+    # TODO bounding box / sphere
+    # TODO: figure out a way of making the degree property read only
 
-    #     # line, = ax.plot(theta, r, **kws)
-    #     # line2, = ax.plot(theta + π, r, **kws)
-    #     # ax.plot(theta, lpmv(1, l, np.cos(theta)))
-    #     return lines  # , line2
+    # https://en.wikipedia.org/wiki/Magnetic_dipole
+    # https://en.wikipedia.org/wiki/Magnetic_moment
+
+    def __init__(self, radius=1, magnitude=1, origin=ORIGIN_DEFAULT,
+                 axis=(0, 0, 0), *, theta=0, phi=0):  # moment =None
+
+        super().__init__(1, radius, magnitude, origin, axis, theta, phi)
+
+    def _set_degree(self, _):
+        raise AttributeError(
+            f'Degree of {self.__class__.__name__} object is constant at '
+            f'{self.degree}. You may wish to use the PhysicalMultipole class '
+            f'for variable degree magnetic multipoles.'
+        )
+
+    # op.attrgetter('magnitude', 'θ', 'φ', 'r')(PhysicalMultipole)
+
+    @CachedProperty(depends_on=(PhysicalMultipole.magnitude,
+                                PhysicalMultipole.radius,
+                                TransformedMultipole.axis))
+    def moment(self):
+        """
+        Magnetic moment vector in Cartesian coordinates. Magnetic moment has
+        units of [J/T] or equivalent.
+        """
+        # m = self.magnitude * _2π * self.radius ** 3 / mu0
+        # xyz = sph2cart(get_value(m), self.axis.theta,  self.axis.phi)
+        return self.axis * self.magnitude * _2π * self.radius ** 3 / mu0
+        # self.axis * _2π * self.radius ** 3 / mu0
+        # return np.array(xyz) * m.unit
+
+    @moment.setter
+    @default_units(moment=JoulePerTesla)
+    @u.quantity_input(moment=['magnetic moment', 'dimensionless'])
+    def moment(self, moment):
+        assert moment.size == 3
+        m, theta, phi = cart2sph(*get_value(moment))
+        self.magnitude = (mu0 * m) / (_2π * self.radius ** 3)
+
+
+class EccentricDipole(MagneticDipole):
+    """
+    Dipole magnetic field with origin offset from the stellar centre. Magnetic
+    moment can be specified by setting the maximal flux density at the
+    magnetic north pole via the `B0` attribute.
+    """
+
+    def __init__(self,
+                 host,
+                 north_pole_flux=None,
+                 centre_offset=ORIGIN_DEFAULT,
+                 moment=None,
+                 theta=0, phi=0):
+
+        #
+        _check_optional_units(locals(),
+                              dict(north_pole_flux=['magnetic flux density']))
+
+        if north_pole_flux is not None:
+            moment = (_2π * north_pole_flux * host.radius ** 3 / mu0)
+
+        #
+        super().__init__(origin=host.origin + centre_offset,
+                         moment=moment, theta=theta, phi=phi)
+        self.host = host
+
+    # ------------------------------------------------------------------------ #
+    @property
+    def centre_offset(self):
+        """Offset position of magnetic field origin from stellar centre."""
+        return self.host.origin - self.origin
+
+    @centre_offset.setter
+    def centre_offset(self, offset):
+        if np.linalg.norm(offset) > self.host.radius:
+            raise ValueError('Magnetic field origin cannot be above stellar '
+                             'surface.')
+
+        MagneticField.origin.fset(self.host.origin + offset)
+
+    # alias
+    center_offset = centre_offset
+
+    # classical parameterization
+    # eg: Fraser-Smith 1987: https://doi.org/10.1029/RG025i001p00001
+
+    # The dimensionless coordinate quantities (η, ξ, ζ) gives the fractional
+    # (x, y, z) distance from the stellar centre
+
+    @property
+    def η(self):
+        """
+        The dimensionless coordinate quantity *η* gives the fractional
+        x-distance from the stellar centre.
+        """
+        return self.centre_offset[0]
+
+    @η.setter
+    def η(self, x):
+        assert x < 1
+        self.centre_offset[0] = float(x) * self.host.radius
+
+    @property
+    def ξ(self):
+        """
+        The dimensionless coordinate quantity *ξ* gives the fractional
+        y-distance from the stellar centre.
+        """
+        return self.centre_offset[1]
+
+    @ξ.setter
+    def ξ(self, x):
+        assert x < 1
+        self.centre_offset[1] = float(x) * self.host.radius
+
+    @property
+    def ζ(self):
+        """
+        The dimensionless coordinate quantity *ζ* gives the fractional
+        z-distance from the stellar centre.
+        """
+        return self.centre_offset[2]
+
+    @ζ.setter
+    def ζ(self, x):
+        assert x < 1
+        self.centre_offset[2] = float(x) * self.host.radius
+
+    @CachedProperty
+    def north_pole_flux(self):
+        """
+        The maximal magnetic flux density on the stellar surface. This is a
+        proxy for the magnetic moment vector.
+        """
+        return μ0_2π * np.linalg.norm(self.moment) / self.host.R ** 3
+
+    @north_pole_flux.setter
+    @default_units(north_pole_flux=u.MG)
+    @u.quantity_input(north_pole_flux=['magnetic flux density'])
+    def north_pole_flux(self, north_pole_flux):
+        self.moment = north_pole_flux * self.host.R ** 3 / μ0_2π
+
+    # alias
+    B0 = north_pole_flux
+
+    # @MagneticField.moment.setter
+    # def moment(self, moment):
+    #     MagneticField.moment.fset(moment)
+    #     del self.north_pole_flux
+
+
+# aliases
+OffsetCenterDipole = OffsetCentreDipole = OffsetDipole = StellarDipole = EccentricDipole
 
 
 class MagneticField(MagneticFlux, OriginLabelledAxes):
@@ -1966,12 +2319,11 @@ class MultipoleMagneticField(MagneticField):
         # reference radius
         self.R = r
 
+        # self._g = g  # cos term coeff
+        # self._h = h  # sin term coeff
         self._g = self._h = None
         for name, gh in dict(g=g, h=h).items():
             setattr(self, f'_{name}', self._check_coeff_array(gh, name))
-
-        # self._g = g  # cos term coeff
-        # self._h = h  # sin term coeff
 
     @staticmethod
     def _check_coeff_array(g, name):
@@ -1995,7 +2347,7 @@ class MultipoleMagneticField(MagneticField):
                 f'Gauss coefficients *{name}* for magnetic multipole of '
                 f'degree l={l} should be 0 for column |m| ≤ l. Found non-'
                 f'zero coefficients at '
-                f'{named_items("position", list(zip(*expect_zero)))}.'
+                f'{named_items(list(zip(*expect_zero)), "position")}.'
             )
         return g
 
@@ -2073,472 +2425,3 @@ class MultipoleMagneticField(MagneticField):
 
 # alias
 MagneticMultipole = MagneticMultipoleField = MultipoleMagneticField
-
-
-class MagneticDipole(MagneticField):
-    # TODO bounding box / sphere
-    # TODO plot2D
-
-    # https://en.wikipedia.org/wiki/Magnetic_dipole
-    # https://en.wikipedia.org/wiki/Magnetic_moment
-
-    def __init__(self, origin=ORIGIN_DEFAULT, moment=DIPOLE_MOMENT_DEFAULT, *,
-                 theta=0, phi=0):
-        """
-        A magnetic dipole located at *origin* with magnetic *moment*.
-        Direction of magnetic moment can be expressed by passing a 3-vector
-        moment, or alternately specifying inclination *theta* and azimuth *phi*
-        angles in randians.
-
-        Parameters
-        ----------
-        origin : tuple, optional
-            Field centre point, by default (0, 0, 0). Default units are in
-            semi-major-axis scale.
-        moment :  float, tuple, np.ndarray, Quantity, optional
-            Magnetic moment, by default (0, 0, 1). Default units are in J/T or
-            equivalently A m².
-        theta : float, optional
-            Altitude angle of magnetic moment vector in degrees, by default 0.
-        phi : float, optional
-            Azimuth angle of magnetic moment vector in degrees, by default 0.
-
-        Examples
-        --------
-        >>>
-        """
-
-        #
-        OriginLabelledAxes.__init__(self, origin)
-
-        # TODO: for higher order multipoles, the moment is a tensor
-
-        # get magnetic moment
-        if isinstance(moment, numbers.Real) or \
-                (isinstance(moment, np.ndarray) and moment.size == 1):
-            # NOTE Quantity isa ndarray
-            moment = moment * np.array(sph2cart(1, *np.radians((theta, phi))))
-
-        self.moment = moment
-
-    def __repr__(self):
-        return _repr_helper(self, 'origin', 'moment')
-
-    # ------------------------------------------------------------------------ #
-    @property
-    def moment(self):
-        """
-        Magnetic moment vector in Cartesian coordinates. Magnetic moment has
-        units of [J/T] or equivalent.
-        """
-        return self._moment.xyz
-
-    @moment.setter
-    @default_units(moment=JoulePerTesla)
-    @u.quantity_input(moment=['magnetic moment', 'dimensionless'])
-    def moment(self, moment):
-        if isinstance(moment, BaseRepresentation):
-            self._moment = moment.represent_as(CartesianCoords)
-            del self.direction
-            return
-
-        if np.size(moment) == 1:
-            # note Quantity isa ndarray
-            direction = sph2cart(1, *np.radians((self.theta, self.phi)))
-            moment = moment * np.array(direction)
-
-        # assert len(moment) == 3
-        self._moment = CartesianCoords(moment)
-        del self.direction
-
-    @lazyproperty
-    def direction(self):
-        """Magnetic moment unit vector."""
-        return (m := self._moment).xyz / m.norm()
-
-    # alias
-    magnetic_axis = direction
-
-    @lazyproperty
-    def theta(self):
-        """Magnetic moment colatitude."""
-        return self._moment.rθφ.theta.value
-
-    @theta.setter
-    def theta(self, theta):
-        self._moment = SphericalCoords(self.phi, theta, self._moment.norm())
-        del self.direction
-
-    # alias
-    θ = theta
-
-    @property
-    def phi(self):
-        """Magnetic moment azimuth."""
-        return self._moment.rθφ.phi.value
-
-    @phi.setter
-    def phi(self, phi):
-        self._moment = SphericalCoords(phi, self.theta, self._moment.norm())
-        del self.direction
-
-    # alias
-    φ = phi
-
-    @lazyproperty
-    def _rotation_matrix(self):
-        return EulerRodriguesMatrix(
-            (np.sin(φ := self.phi), -np.cos(φ), 0), self.theta
-        ).matrix
-
-    # ------------------------------------------------------------------------ #
-
-    @default_units(xyz=u.dimensionless_unscaled)  # convert to quantity
-    @u.quantity_input(xyz=['length', 'dimensionless'])
-    def H(self, xyz):
-        """
-        Magnetic field strength (H-field) at cartesian position *xyz*.
-
-        If *xyz* is in units of [m], and magnetic moment is in units of [J/T],
-        then the H-field has units of [A/m].
-
-        Parameters
-        ----------
-        xyz : [type]
-            [description]
-
-        Returns
-        -------
-        [type]
-            [description]
-        """
-
-        assert xyz.shape[-1] == 3
-        xyz = self._apply_default_spatial_units(np.asanyarray(xyz))
-        r = np.linalg.norm(xyz, axis=-1, keepdims=True)
-        m = self.moment
-
-        # catch all warnings
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter('ignore')
-
-            # rhat
-            v = xyz / r
-
-            # dipole flux density
-            flux = (3 * v * (m * v).sum(-1, keepdims=True) - m) / (_4π * r ** 3)
-
-            # handle warnings
-            if caught:
-                return np.ma.masked_where(r == 0, flux)
-
-        return flux.si
-
-    def B(self, xyz):
-        """
-        Magnetic flux density vector (B-field) at cartesian position *xyz*.
-
-        If *xyz* is in units of [m], and magnetic moment is in units of [J/T],
-        then the B-field has units of [T].
-        """
-        return mu0 * self.H(xyz)
-
-    def flux_density(self, xyz):
-        """
-        Magnetic flux density magnitude (B-field) at cartesian position *xyz*.
-
-        If *xyz* is in units of [m], and magnetic moment is in units of [J/T],
-        then the B-field has units of [T].
-        """
-        return np.linalg.norm(self.B(xyz), axis=-1)
-
-    @staticmethod
-    def fieldline(θ, φ):
-        θ, φ = np.broadcast_arrays(θ, φ)
-        return np.moveaxis(np.asanyarray(sph2cart(np.sin(θ) ** 2, θ, φ)), 0, -1)
-
-    def fieldlines(self, nshells=3, naz=5, res=100, bbox=None, rmin=0.,
-                   scale=1):
-        """
-        Compute the field lines for a dipole magnetic field.
-
-        Parameters
-        ----------
-        nshells : int, optional
-            Number of concentric magnetic shells for which to compute field
-            lines, by default 3
-        naz : int, optional
-            Number of azimuthal panels for which to draw field lines, by default
-            5.
-        res : int, optional
-            Number of points on each field line, by default 100.
-        scale : float, optional
-            Scaling factor, by default 1.
-        bbox : int, optional
-            [description], by default 0
-        rmin : float, optional
-            Terminating inner radius for field lines, by default 0.
-
-        Examples
-        --------
-        >>>
-
-        Returns
-        -------
-        np.ndarray shape: (nshells, res * naz, 3)
-            Cartesian coordiantes of the field lines.
-        """
-        shells = np.arange(1, nshells + 1) * scale
-        return self._fieldlines(shells, naz, res, bbox, rmin)
-        # return xyz, flux
-
-    def _fieldlines(self, shells, naz=5, res=100, bbox=None, rmin=0.):
-
-        shells = np.atleast_1d(shells).ravel()
-        nshells = shells.size
-        if isinstance(rmin, u.Quantity):
-            rmin = rmin.to(self.origin.unit).value
-
-        # radial profile of magnetcic field lines
-        θ = np.linspace(0, π, res)
-        φ = np.linspace(0, _2π, naz, endpoint=False)[None].T
-        # self.surface_theta = []
-        if rmin > 0:
-            fieldlines = np.empty((nshells, naz, res, 3))
-            flux_density = np.empty((nshells, naz, res))
-            for i, shell in enumerate(shells):
-                # surface intersection
-
-                theta0 = np.arcsin(np.sqrt(rmin / shell))
-                θ = np.linspace(theta0, π - theta0, res)
-                fieldlines[i] = xyz = shell * self.fieldline(θ, φ)
-                # NOTE: since flux density indep of phi, this calculation is not
-                # repeated unnecessarily for different phi here
-                flux_density[i] = b = self.flux_density(xyz[0])
-            # flux_unit =
-
-            # TODO: each field line is split into sections so that the
-            # projection zorder gets calculated correctly for all viewing
-            # angles. Fieldlines terminate on star surface. ???
-            # fieldlines = fieldlines.reshape((-1, res, 3))
-            # flux_density = flux_density.reshape((-1, res))
-            # return fieldlines
-
-            # Flux density unit
-            flux_density *= op.AttrGetter('unit', default=1)(b)
-        else:
-            # convert to Cartesian coordinates
-            line = self.fieldline(θ, φ)  # as 3D array
-            fieldlines = line * shells[(np.newaxis, ) * line.ndim].T  # .reshape(-1, 3)
-            flux_density = self.flux_density(fieldlines)
-
-        # tilt
-        if self.phi or self.theta:
-            # 3D rotation!
-            fieldlines = np.rollaxis(
-                np.tensordot(self._rotation_matrix, fieldlines, (0, -1)),
-                0, fieldlines.ndim)
-
-        # clip field lines at bounding box boundary
-        fieldlines = self.clipped(fieldlines, bbox)
-
-        # scale
-        # fieldlines *= scale
-
-        # apply default spatial units
-        fieldlines = self._apply_default_spatial_units(fieldlines)
-
-        # shift to origin
-        fieldlines += self.origin.T
-
-        return fieldlines, flux_density  # .ravel()
-
-    def clipped(self, fieldlines, extents):
-        if extents:
-            if np.size(extents) <= 1:
-                extents = np.tile([-1, 1], (3, 1)) * extents
-            xyz = fieldlines - extents.mean(1)
-            # np.ma.masked_inside(xyz, *extents.T)
-            fieldlines[(xyz < extents[:, 0]) | (extents[:, 1] < xyz)] = np.ma.masked
-        return fieldlines
-
-    # Plotting
-    # ------------------------------------------------------------------------ #
-    _subplot_kws = dict(
-        figsize=(10, 7),
-        # facecolor='none',
-        subplot_kw=dict(projection='3d',
-                        # facecolor='none',
-                        computed_zorder=False,
-                        azim=-135),
-        gridspec_kw=dict(top=1.0,
-                         left=-0.125,
-                         right=1.0,
-                         bottom=0.05)
-    )
-
-    def plot3d(self, ax=None, nshells=3, naz=5, res=CONFIG.points_per_loop, scale=1.,
-               rmin=0., bbox=None, cmap=CONFIG.cmap, **kws):
-
-        # collate artist graphical properties
-        kws = {**ARTIST_PROPS_3D.bfield, **kws}
-
-        # create field lines
-        fieldlines, flux = self.fieldlines(nshells, naz, res, bbox,
-                                           rmin, scale)
-
-        #
-        if (do_cmap := (cmap is not False)):
-            # fold the lines into segments iot cmap each segment to a colour
-            segments = fold.fold(fieldlines, 2, 1, axis=-2, pad=False).reshape((-1, 2, 3))
-            flux = fold.fold(flux, 2, 1, axis=-1, pad=False).mean(-1).reshape(-1)
-
-            unit = None
-            if has_unit(flux):
-                unit = next((b for b in self.moment.unit.bases if
-                             b.physical_type == 'magnetic flux density'))
-                flux = flux.to(unit)
-
-            # cbar limits
-            kws.update(
-                array=(array := np.log10(get_value(flux))),
-                clim=(max(np.floor(m := array.min()), m),
-                      max(np.ceil(m := array.max()), m))
-            )
-        else:
-            segments = fieldlines
-
-        #
-        art = Line3DCollection(get_value(segments), **kws)
-        ax = ax or self.axes
-        ax.add_collection3d(art)
-        ax.auto_scale_xyz(*get_value(fieldlines).T)
-
-        if do_cmap:
-            cb = ax.figure.colorbar(art, ax=ax,
-                                    pad=0.1, shrink=0.8, aspect=30,
-                                    ticks=ticker.MaxNLocator(integer=True),
-                                    format=x10_formatter)
-
-            label = get_axis_label(r'B\left(r, \theta)\right)', unit)
-            cb.ax.text(0, 1.05, label, transform=cb.ax.transAxes, ha='left')
-
-        return art, cb
-
-    # ------------------------------------------------------------------------ #
-    # def as_multipole(self):
-
-
-class EccentricDipole(MagneticDipole):
-    """
-    Dipole magnetic field with origin offset from the stellar centre. Magnetic
-    moment can be specified by setting the maximal flux density at the
-    magnetic north pole via the `B0` attribute.
-    """
-
-    def __init__(self,
-                 host,
-                 north_pole_flux=None,
-                 centre_offset=ORIGIN_DEFAULT,
-                 moment=None,
-                 theta=0, phi=0):
-
-        #
-        _check_optional_units(locals(),
-                              dict(north_pole_flux=['magnetic flux density']))
-
-        if north_pole_flux is not None:
-            moment = (_2π * north_pole_flux * host.radius ** 3 / mu0)
-
-        #
-        super().__init__(origin=host.origin + centre_offset,
-                         moment=moment, theta=theta, phi=phi)
-        self.host = host
-
-    # ------------------------------------------------------------------------ #
-    @property
-    def centre_offset(self):
-        """Offset position of magnetic field origin from stellar centre."""
-        return self.host.origin - self.origin
-
-    @centre_offset.setter
-    def centre_offset(self, offset):
-        if np.linalg.norm(offset) > self.host.radius:
-            raise ValueError('Magnetic field origin cannot lie beyond stellar '
-                             'surface.')
-
-        MagneticField.origin.fset(self.host.origin + offset)
-
-    # alias
-    center_offset = centre_offset
-
-    # classical parameterization
-    # eg: Fraser-Smith 1987: https://doi.org/10.1029/RG025i001p00001
-
-    # The dimensionless coordinate quantities (η, ξ, ζ) gives the fractional
-    # (x, y, z) distance from the stellar centre
-
-    @property
-    def η(self):
-        """
-        The dimensionless coordinate quantity *η* gives the fractional
-        x-distance from the stellar centre.
-        """
-        return self.centre_offset[0]
-
-    @η.setter
-    def η(self, x):
-        assert x < 1
-        self.centre_offset[0] = float(x) * self.host.radius
-
-    @property
-    def ξ(self):
-        """
-        The dimensionless coordinate quantity *ξ* gives the fractional
-        y-distance from the stellar centre.
-        """
-        return self.centre_offset[1]
-
-    @ξ.setter
-    def ξ(self, x):
-        assert x < 1
-        self.centre_offset[1] = float(x) * self.host.radius
-
-    @property
-    def ζ(self):
-        """
-        The dimensionless coordinate quantity *ζ* gives the fractional
-        z-distance from the stellar centre.
-        """
-        return self.centre_offset[2]
-
-    @ζ.setter
-    def ζ(self, x):
-        assert x < 1
-        self.centre_offset[2] = float(x) * self.host.radius
-
-    @lazyproperty
-    def north_pole_flux(self):
-        """
-        The maximal magnetic flux density on the stellar surface. This is a
-        proxy for the magnetic moment vector.
-        """
-        return μ0_2π * np.linalg.norm(self.moment) / self.host.R ** 3
-
-    @north_pole_flux.setter
-    @default_units(north_pole_flux=u.MG)
-    @u.quantity_input(north_pole_flux=['magnetic flux density'])
-    def north_pole_flux(self, north_pole_flux):
-        self.moment = north_pole_flux * self.host.R ** 3 / μ0_2π
-
-    # alias
-    B0 = north_pole_flux
-
-    # @MagneticField.moment.setter
-    # def moment(self, moment):
-    #     MagneticField.moment.fset(moment)
-    #     del self.north_pole_flux
-
-
-# aliases
-OffsetCenterDipole = OffsetCentreDipole = OffsetDipole = StellarDipole = EccentricDipole

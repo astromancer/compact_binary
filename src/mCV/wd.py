@@ -15,16 +15,18 @@ from astropy.utils.decorators import lazyproperty
 
 # local
 from recipes import pprint as pp
-from recipes.transforms import sph2cart
+from recipes.math.transforms import sph2cart
 
 # relative
-from .axes_helpers import OriginInAxes
-from .utils import _check_units, default_units
-from .bfield import MagneticDipole, MagneticField
+from .axes_helpers import OriginLabelledAxes
+from .utils import _check_optional_units, default_units
 from .roche.core import ARTIST_PROPS_2D, ARTIST_PROPS_3D, Mo, Ro
+from .bfield import (DIPOLE_MOMENT_DEFAULT, MagneticDipole, MagneticField,
+                     StellarDipole)
 
 
 π = np.pi
+_2π = 2 * π
 
 RESOLUTION = 25
 ZERO = (0, 0, 0) * Ro
@@ -111,6 +113,9 @@ class Nauenberg(MassRadiusRelation):
         mm3 = np.cbrt(m / self.M3)
         return abs(self.kσ * (1 - 2 / mm3) / np.sqrt(1 - mm3) / mm3 ** 5 * σm)
 
+    def radius(self, mass):
+        return self(mass)
+    
     @default_units(r=Ro)
     @u.quantity_input(r='length')
     def inverse(self, r):
@@ -122,7 +127,7 @@ class Nauenberg(MassRadiusRelation):
 #     np.polyval(c, r)
 
 
-class WhiteDwarf(OriginInAxes):
+class WhiteDwarf(OriginLabelledAxes):
     """
     Object representing a White Dwarf star.
     """
@@ -151,11 +156,11 @@ class WhiteDwarf(OriginInAxes):
             [description]
         """
         #
-        _check_units(locals(), {'mass': 'mass',
-                                'centre': ['length', 'dimensionless']})
+        _check_optional_units(locals(), {'mass': 'mass',
+                                         'centre': ['length', 'dimensionless']})
 
-        self._mass = mass
-        self.origin = centre
+        OriginLabelledAxes.__init__(self, centre)
+        self._mass = default_units(mass=Mo).apply(mass)
 
         self.artists = []
 
@@ -205,7 +210,6 @@ class WhiteDwarf(OriginInAxes):
     M = mass
     R = radius
 
-    
     @property
     def origin(self):
         """
@@ -221,7 +225,7 @@ class WhiteDwarf(OriginInAxes):
         origin = self._apply_default_spatial_units(np.asanyarray(origin))
         assert origin.size == 3
         self._origin = origin
-    
+
     # Plotting
     # ------------------------------------------------------------------------ #
     def make_surface(self, res, scale):
@@ -301,41 +305,79 @@ class WhiteDwarf(OriginInAxes):
     #     self.set_zorder()
 
 
-# def bfield(bs)
+# alias
+WD = WhiteDwarf
+
 
 class MagneticWhiteDwarf(WhiteDwarf):
     """
     A White Dwarf star hosting a magnetic field.
     """
 
+    # placeholder
+    _magnetic_field = None
+
+    def __init__(self, mass=1 * Mo, centre=ZERO,
+                 bfield=dict(north_pole_flux=1 * u.MG)):
+
         # \SIrange{7}{230}{\MG} \citep{Ferrario+2015}
 
         super().__init__(mass, centre)
-        #
-        if B is None:
-            moment = (2 * π * Bs * self.R ** 3 / mu0)  # .to('A m2')
-            # Boff * self.R
-            
-            self.B = MagneticDipole(np.add(self.centre, Boff), moment,
-                                    theta=Balt, phi=Baz)
 
-        elif isinstance(B, MagneticField):
-            self.B = B
-        else:
-            raise TypeError('Parameter *B* must be an instance of '
-                            '*MagneticField*')
+        self.magnetic_field = bfield
 
     # def __repr__(self):
     #     return f'{super().__repr__()[:-1]}, '
+
+    @property
+    def magnetic_field(self):
+        """The stellar magnetic field"""
+        return self._magnetic_field
+
+    @magnetic_field.setter
+    def magnetic_field(self, bfield):
+        if isinstance(bfield, MagneticField):
+            self.B = bfield
+        elif isinstance(bfield, dict):
+            self.B = self._init_bfield(**bfield)
+        else:
+            raise TypeError('Could not initialize MagneticField from object of '
+                            f'type {type(bfield)}.')
+
+    # alias
+    B = bfield = magnetic_field
+
+    @default_units(north_pole_flux=u.MG)
+    @u.quantity_input(north_pole_flux=['magnetic flux density'])
+    def _init_bfield(self,
+                     north_pole_flux=None,
+                     centre_offset=ZERO,
+                     moment=DIPOLE_MOMENT_DEFAULT,
+                     theta=0, phi=0):
+
+        if north_pole_flux is not None:
+            moment = (_2π * north_pole_flux * self.R ** 3 / mu0)
+
+        # init Magnetic field
+        return StellarDipole(self, north_pole_flux, centre_offset, moment,
+                             theta=theta, phi=phi)
+
+    @WhiteDwarf.origin.setter
+    def origin(self, o):
+        # offset = self.B.origin - self.origin
+        WhiteDwarf.origin.fset(self, o)
+        # update B field
+        self.B.origin = self.origin + o
 
     def plot3d(self, ax=None, res=RESOLUTION, bfield=(), **kws):
         ax = ax or self.axes
         polygons = self.plot_surface(ax, res, **kws)
 
-        fieldlines = self.B.plot3d(ax, **{**ARTIST_PROPS_3D.bfield,
-                                          'rmin': self.R.value,
-                                          **dict(bfield)})
-        return polygons, fieldlines
+        fieldlines, cbar = self.B.plot3d(ax, **{**ARTIST_PROPS_3D.bfield,
+                                                'scale': 3 * self.R.value,
+                                                'rmin': self.R.value,
+                                                **dict(bfield)})
+        return (polygons, fieldlines), cbar
 
 
 # def make_panel(xyz, **kws):

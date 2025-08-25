@@ -3,6 +3,8 @@
 dev
 animation
 tests/data/images/*
+src/mCV/old_dipole.py
+
 
 #########################################
 # Editor temporary/working/backup files #
@@ -77,6 +79,7 @@ doc/_build
 *.py,cover
 cover/
 .noseids
+.hypothesis
 
 # Conda files #
 ###############
