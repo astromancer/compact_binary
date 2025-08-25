@@ -3,7 +3,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 # local
-from mCV.roche import RocheLobes, RocheLobe, BinaryParameters
+from compact_binary.roche import RocheLobes, RocheLobe, BinaryParameters
 
 
 class TestBinaryParameters:

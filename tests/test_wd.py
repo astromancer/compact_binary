@@ -4,7 +4,7 @@ import matplotlib.pyplot as plt
 from astropy import units as u
 
 # local
-from mCV.wd import WhiteDwarf, MagneticWhiteDwarf
+from compact_binary.wd import WhiteDwarf, MagneticWhiteDwarf
 
 
 # wd = MagneticWhiteDwarf(1.4)

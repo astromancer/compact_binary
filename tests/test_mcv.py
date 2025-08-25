@@ -3,7 +3,7 @@ import numpy as np
 from mpl_toolkits.mplot3d.art3d import Line3DCollection
 
 # local
-from mCV.bfield import dipole_fieldline
+from compact_binary.bfield import dipole_fieldline
 from recipes.math.transforms import sph2cart
 
 # binary parameters

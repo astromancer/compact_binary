@@ -1,6 +1,6 @@
 [project]
-name = "mCV"
-description = "Magnetic Cataclysmic Variables represented as plottable python objects"
+name = "compact_binary"
+description = "Magnetic Cataclysmic Variables star systems as plottable python objects"
 authors = [
     {name = "Hannes Breytenbach", email = "hannes@saao.ac.za"}
 ]
@@ -38,18 +38,18 @@ docs = [
     "sphinx-rtd-theme>=0.4.3",
     "sphinx_copybutton"
 ]
-dev = ["uv", "ruff", "mCV[tests, docs]"]
+dev = ["uv", "ruff", "compact_binary[tests, docs]"]
 
 [dependency-groups]
-tests = ["mCV[tests]"]
-docs = ["mCV[docs]"]
-dev = ["mCV[dev]"]
+tests = ["compact_binary[tests]"]
+docs = ["compact_binary[docs]"]
+dev = ["compact_binary[dev]"]
 
 [project.urls]
-Homepage = "https://github.com/astromancer/mCV"
-Issues = "https://github.com/astromancer/mCV/issues"
-# Repository  = "https://github.com/astromancer/mCV"
-# Changelog = "https://github.com/astromancer/mCV/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/astromancer/compact_binary"
+Issues = "https://github.com/astromancer/compact_binary/issues"
+# Repository  = "https://github.com/astromancer/compact_binary"
+# Changelog = "https://github.com/astromancer/compact_binary/blob/main/CHANGELOG.md"
 
 
 # ---------------------------------------------------------------------------- #
@@ -68,8 +68,8 @@ requires = [
 where = ["src"]
 
 [tool.setuptools.dynamic]
-version = {attr = "mCV._version.version"}
+version = {attr = "compact_binary._version.version"}
 readme = {file = "README.md", content-type = "text/markdown"}
 
 [tool.setuptools_scm]
-write_to = "src/mCV/_version.py"
+write_to = "src/compact_binary/_version.py"

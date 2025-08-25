@@ -3,8 +3,7 @@
 dev
 animation
 tests/data/images/*
-src/mCV/old_dipole.py
-
+src/compact_binary/old_dipole.py
 
 #########################################
 # Editor temporary/working/backup files #

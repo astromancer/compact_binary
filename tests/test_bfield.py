@@ -9,7 +9,7 @@ from scipy.special import lpmv
 
 # local
 from recipes.testing import expected
-from mCV.bfield import (IdealMultipole, MultipoleFieldLines, PhysicalMultipole,
+from compact_binary.bfield import (IdealMultipole, MultipoleFieldLines, PhysicalMultipole,
                         PhysicalMultipoleFieldLines, _alf1_zeros, π)
 
 
