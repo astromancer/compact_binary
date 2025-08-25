@@ -214,7 +214,7 @@ class BallisticStream(RocheSolver):
 
     impact_donor.terminal = True
 
-    def ejected(t, u. *args):
+    def ejected(t, u, *args):
         return [-1, 1][norm(u[:3]) > 2]
 
     ejected.terminal = True

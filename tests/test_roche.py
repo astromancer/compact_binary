@@ -10,7 +10,7 @@ class TestBinaryParameters:
     def test_init(self):
         BinaryParameters(1)
         
-    def check_attrs(self, bp):
+    # def check_attrs(self, bp):
         #bp.q, bp.m1, bp.m2
     
 
